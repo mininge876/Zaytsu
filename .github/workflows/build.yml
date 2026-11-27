@@ -1,0 +1,485 @@
+name: Build Zaytsy APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Generate project files
+        run: |
+          set -e
+          mkdir -p app/src/main/java/com/example/zaytsy app/src/main/res/values app/src/main/res/drawable
+          cat > settings.gradle <<'EOF_FILE'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "Zaytsy"
+          include ':app'
+          EOF_FILE
+          cat > build.gradle <<'EOF_FILE'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          EOF_FILE
+          cat > gradle.properties <<'EOF_FILE'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=false
+          EOF_FILE
+          cat > app/build.gradle <<'EOF_FILE'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.example.zaytsy'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId "com.example.zaytsy"
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          EOF_FILE
+          cat > app/src/main/AndroidManifest.xml <<'EOF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+              <application
+                  android:icon="@drawable/ic_launcher"
+                  android:label="@string/app_name"
+                  android:allowBackup="false">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:excludeFromRecents="true"
+                      android:noHistory="true"
+                      android:theme="@style/Transparent">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <service
+                      android:name=".OverlayService"
+                      android:exported="false" />
+              </application>
+          </manifest>
+          EOF_FILE
+          cat > app/src/main/res/values/strings.xml <<'EOF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">Зайцы</string>
+              <string name="need_permission">Разреши «Поверх других приложений» для Зайцев и нажми на иконку ещё раз</string>
+          </resources>
+          EOF_FILE
+          cat > app/src/main/res/values/styles.xml <<'EOF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="Transparent" parent="@android:style/Theme.Translucent.NoTitleBar" />
+          </resources>
+          EOF_FILE
+          cat > app/src/main/res/drawable/ic_launcher.xml <<'EOF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path android:fillColor="#7C4DFF" android:pathData="M0,0h108v108h-108z" />
+              <path android:fillColor="#FFFFFF" android:pathData="M38,60m-14,0a14,14 0,1 1,28 0a14,14 0,1 1,-28 0" />
+              <path android:fillColor="#FFFFFF" android:pathData="M54,64m-18,0a18,18 0,1 1,36 0a18,18 0,1 1,-36 0" />
+              <path android:fillColor="#FFFFFF" android:pathData="M42,20m-6,0a6,22 0,1 1,12 0a6,22 0,1 1,-12 0" />
+              <path android:fillColor="#FFFFFF" android:pathData="M62,20m-6,0a6,22 0,1 1,12 0a6,22 0,1 1,-12 0" />
+              <path android:fillColor="#F4A6B8" android:pathData="M42,24m-3,0a3,15 0,1 1,6 0a3,15 0,1 1,-6 0" />
+              <path android:fillColor="#F4A6B8" android:pathData="M62,24m-3,0a3,15 0,1 1,6 0a3,15 0,1 1,-6 0" />
+              <path android:fillColor="#222222" android:pathData="M46,62m-2.5,0a2.5,3 0,1 1,5 0a2.5,3 0,1 1,-5 0" />
+              <path android:fillColor="#222222" android:pathData="M62,62m-2.5,0a2.5,3 0,1 1,5 0a2.5,3 0,1 1,-5 0" />
+          </vector>
+          EOF_FILE
+          cat > app/src/main/java/com/example/zaytsy/MainActivity.java <<'EOF_FILE'
+          package com.example.zaytsy;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.widget.Toast;
+
+          public class MainActivity extends Activity {
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  if (!Settings.canDrawOverlays(this)) {
+                      Toast.makeText(this, R.string.need_permission, Toast.LENGTH_LONG).show();
+                      startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                              Uri.parse("package:" + getPackageName())));
+                  } else {
+                      startService(new Intent(this, OverlayService.class));
+                  }
+                  finish();
+              }
+          }
+          EOF_FILE
+          cat > app/src/main/java/com/example/zaytsy/OverlayService.java <<'EOF_FILE'
+          package com.example.zaytsy;
+
+          import android.app.Service;
+          import android.content.Intent;
+          import android.graphics.PixelFormat;
+          import android.os.Build;
+          import android.os.IBinder;
+          import android.view.WindowManager;
+
+          public class OverlayService extends Service {
+              private WindowManager wm;
+              private AnimView view;
+
+              @Override
+              public int onStartCommand(Intent intent, int flags, int startId) {
+                  removeView();
+                  wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+                  view = new AnimView(this);
+                  view.setOnFinished(() -> {
+                      removeView();
+                      stopSelf();
+                  });
+
+                  WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                          WindowManager.LayoutParams.MATCH_PARENT,
+                          WindowManager.LayoutParams.MATCH_PARENT,
+                          WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                  | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                                  | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                                  | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                          PixelFormat.TRANSLUCENT);
+                  if (Build.VERSION.SDK_INT >= 28) {
+                      lp.layoutInDisplayCutoutMode =
+                              WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                  }
+                  wm.addView(view, lp);
+                  return START_NOT_STICKY;
+              }
+
+              private void removeView() {
+                  if (view != null && wm != null) {
+                      try {
+                          wm.removeView(view);
+                      } catch (Exception ignored) {
+                      }
+                  }
+                  view = null;
+              }
+
+              @Override
+              public void onDestroy() {
+                  removeView();
+                  super.onDestroy();
+              }
+
+              @Override
+              public IBinder onBind(Intent intent) {
+                  return null;
+              }
+          }
+          EOF_FILE
+          cat > app/src/main/java/com/example/zaytsy/AnimView.java <<'EOF_FILE'
+          package com.example.zaytsy;
+
+          import android.content.Context;
+          import android.graphics.Canvas;
+          import android.graphics.Color;
+          import android.graphics.Paint;
+          import android.graphics.Path;
+          import android.graphics.RectF;
+          import android.view.View;
+
+          import java.util.ArrayList;
+          import java.util.Collections;
+          import java.util.Comparator;
+          import java.util.List;
+          import java.util.Random;
+
+          /** 15-секундная анимация: появляется трещина, из неё выпрыгивают зайцы. */
+          public class AnimView extends View {
+              public static final long DURATION = 15000;
+              private static final long FADE_START = 13000;
+              private static final int BUNNY_COUNT = 12;
+              private static final int[] COLORS = {
+                      0xFFFFFFFF, 0xFFE8E0D5, 0xFFC9B79C, 0xFFB8B8C0, 0xFFF5D6D6
+              };
+
+              private static class Poly {
+                  float[] xs, ys;
+                  float delay;
+              }
+
+              private static class Bunny {
+                  float x, y, tx, ty, speed, phase, size, spawn;
+                  int dir = 1;
+                  int color;
+              }
+
+              private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+              private final Random rnd = new Random();
+              private final List<Poly> cracks = new ArrayList<>();
+              private final List<Bunny> bunnies = new ArrayList<>();
+              private final RectF r = new RectF();
+              private final Path path = new Path();
+              private final Comparator<Bunny> byY = (a, b) -> Float.compare(a.y, b.y);
+
+              private float dp = 1f, w, h, ox, oy;
+              private long start = -1, last;
+              private boolean finished;
+              private Runnable onFinished;
+
+              public AnimView(Context ctx) {
+                  super(ctx);
+                  dp = ctx.getResources().getDisplayMetrics().density;
+              }
+
+              public void setOnFinished(Runnable r) {
+                  onFinished = r;
+              }
+
+              @Override
+              protected void onSizeChanged(int nw, int nh, int ow, int oh) {
+                  super.onSizeChanged(nw, nh, ow, oh);
+                  w = nw;
+                  h = nh;
+                  build();
+              }
+
+              private void build() {
+                  cracks.clear();
+                  bunnies.clear();
+                  ox = w * (0.3f + 0.4f * rnd.nextFloat());
+                  oy = h * (0.35f + 0.3f * rnd.nextFloat());
+
+                  float a1 = rnd.nextFloat() * (float) (Math.PI * 2);
+                  Poly m1 = makePoly(ox, oy, a1, h * 0.24f, 14, 0f);
+                  Poly m2 = makePoly(ox, oy, a1 + (float) Math.PI, h * 0.24f, 14, 0f);
+                  cracks.add(m1);
+                  cracks.add(m2);
+                  for (int k = 0; k < 6; k++) {
+                      Poly base = rnd.nextBoolean() ? m1 : m2;
+                      int idx = 3 + rnd.nextInt(9);
+                      float sign = rnd.nextBoolean() ? 1f : -1f;
+                      float ang = (float) Math.atan2(base.ys[idx] - base.ys[idx - 1],
+                              base.xs[idx] - base.xs[idx - 1]) + sign * (0.6f + rnd.nextFloat() * 0.6f);
+                      cracks.add(makePoly(base.xs[idx], base.ys[idx], ang, h * 0.09f, 6, idx / 14f * 0.8f));
+                  }
+
+                  for (int i = 0; i < BUNNY_COUNT; i++) {
+                      Bunny b = new Bunny();
+                      b.spawn = 2200 + i * 650;
+                      b.x = ox;
+                      b.y = oy;
+                      b.size = dp * (17 + rnd.nextFloat() * 6);
+                      b.speed = dp * (110 + rnd.nextFloat() * 90);
+                      b.color = COLORS[rnd.nextInt(COLORS.length)];
+                      pickTarget(b);
+                      bunnies.add(b);
+                  }
+              }
+
+              private Poly makePoly(float x, float y, float ang, float len, int segs, float delay) {
+                  Poly pl = new Poly();
+                  pl.xs = new float[segs + 1];
+                  pl.ys = new float[segs + 1];
+                  pl.delay = delay;
+                  pl.xs[0] = x;
+                  pl.ys[0] = y;
+                  for (int i = 1; i <= segs; i++) {
+                      ang += (rnd.nextFloat() - 0.5f) * 1.0f;
+                      float st = len / segs * (0.7f + 0.6f * rnd.nextFloat());
+                      x += (float) Math.cos(ang) * st;
+                      y += (float) Math.sin(ang) * st;
+                      pl.xs[i] = x;
+                      pl.ys[i] = y;
+                  }
+                  return pl;
+              }
+
+              private void pickTarget(Bunny b) {
+                  b.tx = w * (0.08f + 0.84f * rnd.nextFloat());
+                  b.ty = h * (0.2f + 0.75f * rnd.nextFloat());
+                  b.dir = b.tx >= b.x ? 1 : -1;
+              }
+
+              private static float clamp(float v) {
+                  return v < 0 ? 0 : (v > 1 ? 1 : v);
+              }
+
+              @Override
+              protected void onDraw(Canvas c) {
+                  long now = System.nanoTime() / 1000000L;
+                  if (start < 0) {
+                      start = now;
+                      last = now;
+                  }
+                  long t = now - start;
+                  float dt = (now - last) / 1000f;
+                  last = now;
+                  if (dt > 0.1f) dt = 0.1f;
+
+                  if (t >= DURATION) {
+                      if (!finished) {
+                          finished = true;
+                          if (onFinished != null) post(onFinished);
+                      }
+                      return;
+                  }
+
+                  float fade = t > FADE_START ? 1f - (t - FADE_START) / (float) (DURATION - FADE_START) : 1f;
+                  int al = (int) (255 * fade);
+                  float crackP = clamp(t / 2000f);
+                  crackP = crackP * crackP * (3 - 2 * crackP);
+                  float portalP = clamp((t - 1500) / 1500f);
+
+                  drawCracks(c, crackP, fade);
+                  drawPortal(c, portalP, fade, al);
+
+                  Collections.sort(bunnies, byY);
+                  for (Bunny b : bunnies) {
+                      if (t < b.spawn) continue;
+                      update(b, dt);
+                      float sc = clamp((t - b.spawn) / 500f);
+                      drawBunny(c, b, sc, al);
+                  }
+
+                  postInvalidateOnAnimation();
+              }
+
+              private void drawCracks(Canvas c, float prog, float fade) {
+                  for (int layer = 0; layer < 3; layer++) {
+                      p.setStyle(Paint.Style.STROKE);
+                      p.setStrokeCap(Paint.Cap.ROUND);
+                      p.setStrokeJoin(Paint.Join.ROUND);
+                      if (layer == 0) {
+                          p.setColor(0xFF000000);
+                          p.setAlpha((int) (170 * fade));
+                          p.setStrokeWidth(dp * 7);
+                      } else if (layer == 1) {
+                          p.setColor(0xFFFFE9A8);
+                          p.setAlpha((int) (230 * fade));
+                          p.setStrokeWidth(dp * 3);
+                      } else {
+                          p.setColor(0xFFFFFFFF);
+                          p.setAlpha((int) (255 * fade));
+                          p.setStrokeWidth(dp * 1.2f);
+                      }
+                      for (Poly pl : cracks) {
+                          float rv = clamp((prog - pl.delay) / (1f - pl.delay)) * (pl.xs.length - 1);
+                          if (rv <= 0) continue;
+                          path.reset();
+                          path.moveTo(pl.xs[0], pl.ys[0]);
+                          int full = (int) rv;
+                          for (int i = 1; i <= full && i < pl.xs.length; i++) path.lineTo(pl.xs[i], pl.ys[i]);
+                          if (full < pl.xs.length - 1) {
+                              float f = rv - full;
+                              path.lineTo(pl.xs[full] + (pl.xs[full + 1] - pl.xs[full]) * f,
+                                      pl.ys[full] + (pl.ys[full + 1] - pl.ys[full]) * f);
+                          }
+                          c.drawPath(path, p);
+                      }
+                  }
+              }
+
+              private void drawPortal(Canvas c, float prog, float fade, int al) {
+                  if (prog <= 0) return;
+                  float pw = dp * 44 * prog, ph = dp * 20 * prog;
+                  for (int i = 3; i >= 1; i--) {
+                      float k = 1f + 0.35f * i;
+                      fill(0xFFFFE08A, (int) (35 * fade));
+                      r.set(ox - pw * k, oy - ph * k, ox + pw * k, oy + ph * k);
+                      c.drawOval(r, p);
+                  }
+                  fill(0xFF120824, al);
+                  r.set(ox - pw, oy - ph, ox + pw, oy + ph);
+                  c.drawOval(r, p);
+                  p.setStyle(Paint.Style.STROKE);
+                  p.setStrokeWidth(dp * 2);
+                  p.setColor(0xFFFFF3C4);
+                  p.setAlpha(al);
+                  c.drawOval(r, p);
+              }
+
+              private void update(Bunny b, float dt) {
+                  float dx = b.tx - b.x, dy = b.ty - b.y;
+                  float dist = (float) Math.hypot(dx, dy);
+                  if (dist < dp * 8) {
+                      pickTarget(b);
+                      return;
+                  }
+                  float step = Math.min(b.speed * dt, dist);
+                  b.x += dx / dist * step;
+                  b.y += dy / dist * step;
+                  b.phase += step / (b.size * 3.2f) * (float) Math.PI;
+              }
+
+              private void fill(int color, int alpha) {
+                  p.setStyle(Paint.Style.FILL);
+                  p.setColor(color);
+                  p.setAlpha(Math.max(0, Math.min(255, alpha)));
+              }
+
+              private void oval(Canvas c, float cx, float cy, float rx, float ry, int color, int al, boolean outline) {
+                  r.set(cx - rx, cy - ry, cx + rx, cy + ry);
+                  fill(color, al);
+                  c.drawOval(r, p);
+                  if (outline) {
+                      p.setStyle(Paint.Style.STROKE);
+                      p.setStrokeWidth(dp);
+                      p.setColor(0xFF555555);
+                      p.setAlpha(al * 160 / 255);
+                      c.drawOval(r, p);
+                  }
+              }
+
+              private void drawBunny(Canvas c, Bunny b, float sc, int al) {
+                  float s = b.size * sc;
+                  float hop = (float) Math.abs(Math.sin(b.phase)) * s * 1.1f;
+
+                  oval(c, b.x, b.y, s * 0.8f, s * 0.12f, 0xFF000000, al * 70 / 255, false);
+
+                  c.save();
+                  c.translate(b.x, b.y - hop);
+                  c.scale(b.dir, 1f);
+
+                  oval(c, -0.35f * s, -0.1f * s, 0.32f
